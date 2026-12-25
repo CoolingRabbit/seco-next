@@ -185,3 +185,18 @@ Harness：Kimi Code Desktop 1.8.0
 - 区分文档职责：`docs/protocol-notes.md` 明确标注为「协议技术参考笔记（非开发日志）」，重写 FirstConnect/传输层 TLS 基线等段落，去掉夹杂其中的改动说明口吻，只保留协议事实；开发过程统一记入根目录 `dev-log.md`。
 - 整理 `dev-log.md` 结构：去掉文件顶部游离的 Model/Harness 行，统一在每个 `##` 小节标题下放置 `Model` 与 `Harness`；早期五个缺字段的小节经核对本会话 `wire.jsonl` 中模型标识（`kimi-code/k3.2-flash`）与当前 Harness 版本（`1.8.0`）后补齐，并将早期三个非日期标题统一为日期标题。
 - 按主人要求大幅精简 `README.md`：只保留「软件是做什么的」「怎么用」「仓库结构」三个部分（去掉冗长的设计说明、矩阵长表与边界论述，保留必要构建/安装/CLI/测试命令与目录树）。
+
+## 2026-12-26 输入框中文/emoji 退格闪退修复（0.3.1）
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
+
+- 故障现象：主人在使用中（00:05 左右）程序报错闪退，进程消失。
+- 诊断证据：解析 `~/Library/Logs/DiagnosticReports/SecoNext-2026-12-26-000515.ips`（pid 39038，v0.3.0）。异常为 `EXC_CRASH (SIGABRT)`，崩溃线程 0 调用栈为 `abort` ← Rust panic ← `core::str::slice_error_fail` ← `seco_gui::text_input::TextInput::replace_text_in_range` ← `Backspace` action 监听器。即按退格键删除文本时字符串切片不在 UTF-8 字符边界或越界触发 panic；panic 穿过 macOS `NSTextInputContext` ObjC FFI 回调导致直接 abort 闪退（未走普通窗口报错提示）。
+- 根因：`gui/src/text_input.rs` 沿自 GPUI 示例，直接以 `selected_range`/`marked_range` 下标切字符串（`replace_text_in_range`、`copy`/`cut`）未做 UTF-8 边界与长度校验；鼠标定位 `index_for_mouse_position` 未校验 `last_layout.text == self.content`（内容刚变短、下一帧布局未刷新时点击可返回旧布局超范围偏移）；`backspace` 在 IME marked text 存在时先用 `select_to` 改动选区而替换又优先用 `marked_range`，逻辑不自洽。
+- 修复（全部收口在纯辅助函数，确保所有切片点前已归一化）：
+  - 新增 `clamp_char_boundary` / `sanitize_range` / `normalize_ranges_for` / `replace_range_safely`：所有偏移夹在 `0..=len` 内并回退到 UTF-8 字符边界，保证 `start <= end`；`replace_text_in_range` 与 `replace_and_mark_text_in_range` 统一经 `replace_range_safely` 替换；`copy`/`cut` 先 `normalize_ranges` 再用 `get` 安全切片；`set_selected_text_range`/`move_to`/`select_to`/`previous_boundary`/`next_boundary`/`mask_index` 均做边界归一化。
+  - `index_for_mouse_position` 增加 `line.text != self.content` 布局过期守卫，过期或缺失布局回退到当前光标偏移并夹紧边界。
+  - 重写 `backspace`/`delete`：marked text 存在时不预改 `selected_range` 直接替换 marked 区间；无选区且非组合态时显式构造合法删除区间再调用 `replace_text_in_range`。
+- 版本与测试：包版本升至 `0.3.1`（注意修改 `gui/Cargo.toml` 时只改 `[package] version`，曾误把依赖 `gpui_platform` 版本也替换导致解析失败，已纠正回 `0.3.0`）。新增 3 个单元测试（任意极端字节偏移替换压力测试、grapheme 整字删除、LCG 确定性 5000 步 IME marked/随机选区/退格/删除状态机模糊测试），`gui` 4 测试、`core` 11 单元 + 6 集成全绿零警告。
+- 验证与发布：`./scripts/build-app.sh` 重打包签名并安装至 `/Applications/SecoNext.app` 启动（pid 40688）；CU 真实界面在配置名称框输入「中文+emoji」文本、多次点击中段汉字/emoji 位置并连按 20 余次退格/方向键，文字逐字干净删除、emoji 整字符删除、进程全程存活。测试未点保存，主人本地已保存的配置未受影响。仓库中不记录任何真实账号、密码、网关 IP。

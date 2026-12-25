@@ -797,7 +797,7 @@ impl AppView {
                         .bg(rgba(0xffffff14))
                         .text_size(px(10.))
                         .text_color(rgba(C_MUTED))
-                        .child("0.3.0"),
+                        .child("0.3.1"),
                 )
                 .child(div().w(px(1.)).h(px(14.)).bg(rgba(0xffffff1a)).mx_1())
                 .child(div().text_size(px(11.)).text_color(rgba(C_MUTED)).child("多协议 SSL VPN")),
