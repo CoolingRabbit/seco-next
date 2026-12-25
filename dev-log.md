@@ -117,3 +117,20 @@ Harness：Kimi Code Desktop 1.8.0
   - SOCKS5 并发回显压测产生约 40~43 MB/s 真实上下行速率，曲线与累计字节实时更新，`curl` 验证返回 `SECO_MOCK_VPN_OK`；断开后恢复「未连接」且 1080 端口监听释放。
   - 原生保存面板导出 `seconext-profiles.json` 实测不含 `username`/`alice`/密码；原生打开面板导入后新增第二条配置且用户名与密码为空，原配置不受影响。测试结束后已清理测试导出文件、模拟进程并重置本地 `profiles.json` 为单一空白默认配置。
 - Git 与仓库公开调整：提交者按主人要求改为公开 GitHub 身份 `CoolingRabbit`（关联账号头像的 noreply 邮箱 `290027085+CoolingRabbit@users.noreply.github.com`）；由于旧历史首个提交曾含本机 iCloud 目录路径，公开前将历史压缩清理为单一干净初始提交并强推 `main`；仓库转为 `PUBLIC`，项目描述更新为多协议 SSL VPN 客户端，README 加入协议矩阵与实拍截图。开机密码仍未写入任何文件或记忆空间。
+
+## 客户端指纹兼容对齐（0.2.1，2026-12-25）
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
+
+- 起因：主人问能否避免被网关识别出非官方客户端。已明确边界：只做协议兼容性对齐，不伪造 CEPS 终端合规安全上报。
+- 逆向核实（REA 自带 Ghidra/Hopper 未安装，未额外安装大型软件，改用系统自带 `objdump`/`otool` + Python RIP 相对 `lea` 交叉引用扫描）：
+  - `SecoClientCS` 存在两套登录包构造函数：FuncA（`0x10001d9e0`）为 `Master auth` netextension 登录（`ctx+0x20 != 0` 分支），FuncB（`0x10001e5b0`，`POST /login.html` 表单）日志标明为 `plugin auth`（网页插件登录），不用于 SSL VPN 主流程。
+  - `OS=%s\r\n` 模板引用的系统名函数 `0x1002e9770` 在 macOS 版固定写入 `Mac64`，而当前代码沿用 UniSpoke 写死了 `OS=Windows64`，已改为 macOS 默认 `Mac64`（支持 `client_os` 覆盖并过滤 CR/LF 等非法字符）。
+  - MAC 函数（`0x100349850` 附近，含 `get bestRoute` / `macName` / `sysctl`）表明官方获取去网关路由接口的真实硬件 MAC 并按 `%02X%02X-%02X%02X-%02X%02X` 格式化；我们原先默认 `SHA256(user|gw)` 派生带 `0x02` 本地管理位的随机 MAC，属于明显客户端指纹差异。
+- 实现改动：
+  - 新增 `core/src/mac.rs`：`getifaddrs` 读取 `AF_LINK`/`sockaddr_dl`（`sdl_alen == 6`）真实网卡 MAC，优先 `en0`/`en1`/`en*`，跳过 `utun`/`awdl`/`llw`/`bridge`/`vmnet`/`lo` 与全零/广播 MAC，输出 `XXXX-XXXX-XXXX`。
+  - `ClientConfig` 新增 `client_os`；`mac_string()` 优先级：手动 `mac` > 真实网卡 MAC > 哈希派生兜底。`legacy_auth` 请求构造拆为纯函数 `build_legacy_login_request` 并加单元测试。
+  - CLI 新增 `--mac`、`--client-os`；GUI `Profile` 新增 `mac`/`client_os` 及设置页两个可选输入框；utun 子进程参数透传。版本升至 `0.2.1`。
+  - 隐私强化：`ExportProfile` 不含 `mac` 字段，导入同样清空 `mac`（分享配置不泄露本机 MAC，各端自动用本机真实 MAC）；单元测试验证非空自定义 MAC 也不会被导出或注入导入。
+- 验证：`core` 11 单元 + 5 模拟网关集成测试全绿零警告（Legacy TCP/UDP 集成测试经新 `OS=Mac64` 请求头与真实 MAC 完成真实 TLS 登录）；`gui` 脱敏测试通过；release 重打包签名并安装到 `/Applications/SecoNext.app`。

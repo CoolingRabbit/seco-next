@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 OUT_DIR="${1:-$ROOT/build}"
 APP="$OUT_DIR/SecoNext.app"
-VERSION="0.2.0"
+VERSION="0.2.1"
 
 echo "==> 编译 seco-core 与 mock_gw 示例"
 (cd "$ROOT/core" && cargo build --release --bin seco-core)

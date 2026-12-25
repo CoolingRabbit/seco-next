@@ -3,6 +3,7 @@ pub mod crypto;
 pub mod engine;
 pub mod error;
 pub mod frame;
+pub mod mac;
 pub mod netstack;
 pub mod packet;
 pub mod protocol;

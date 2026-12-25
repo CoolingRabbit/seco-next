@@ -28,6 +28,10 @@ pub struct Profile {
     #[serde(default)]
     pub username: String,
     #[serde(default)]
+    pub mac: String,
+    #[serde(default)]
+    pub client_os: String,
+    #[serde(default)]
     pub domain: String,
     #[serde(default = "default_auto")]
     pub protocol: String,
@@ -61,6 +65,8 @@ impl Default for Profile {
             vendor: default_vendor(),
             gateway: String::new(),
             username: String::new(),
+            mac: String::new(),
+            client_os: String::new(),
             domain: String::new(),
             protocol: "auto".into(),
             transport: "auto".into(),
@@ -105,6 +111,8 @@ impl Profile {
             vpn_protocol: self.vendor_kind(),
             gateway: self.gateway.trim().to_string(),
             username: self.username.trim().to_string(),
+            mac: if self.mac.trim().is_empty() { None } else { Some(self.mac.trim().to_string()) },
+            client_os: if self.client_os.trim().is_empty() { None } else { Some(self.client_os.trim().to_string()) },
             domain: if self.domain.trim().is_empty() { None } else { Some(self.domain.trim().to_string()) },
             protocol_mode: match self.protocol.as_str() {
                 "legacy" => ProtocolMode::Legacy,
@@ -133,6 +141,8 @@ struct ExportProfile {
     gateway: String,
     #[serde(default)]
     domain: String,
+    #[serde(default)]
+    client_os: String,
     #[serde(default = "default_auto")]
     protocol: String,
     #[serde(default = "default_auto")]
@@ -166,6 +176,7 @@ pub fn export_profiles_json(profiles: &[Profile]) -> Result<String, String> {
             vendor: p.vendor.clone(),
             gateway: p.gateway.clone(),
             domain: p.domain.clone(),
+            client_os: p.client_os.clone(),
             protocol: p.protocol.clone(),
             transport: p.transport.clone(),
             work_mode: p.work_mode.clone(),
@@ -210,6 +221,7 @@ pub fn import_profiles_json(raw: &str) -> Result<Vec<Profile>, String> {
         let mut p: Profile = serde_json::from_value(item).map_err(|e| format!("配置项格式错误: {e}"))?;
         p.id = new_id();
         p.username = String::new();
+        p.mac = String::new();
         if p.name.trim().is_empty() {
             p.name = default_name();
         }
@@ -502,6 +514,14 @@ impl Bridge {
             args.push("--domain".into());
             args.push(profile.domain.trim().to_string());
         }
+        if !profile.mac.trim().is_empty() {
+            args.push("--mac".into());
+            args.push(profile.mac.trim().to_string());
+        }
+        if !profile.client_os.trim().is_empty() {
+            args.push("--client-os".into());
+            args.push(profile.client_os.trim().to_string());
+        }
         args.push("--protocol".into());
         args.push(profile.protocol.clone());
         args.push("--transport".into());
@@ -746,6 +766,8 @@ mod tests {
             name: "公司网关".into(),
             gateway: "vpn.example.com:10443".into(),
             username: "secret_account".into(),
+            mac: "0011-2233-4455".into(),
+            client_os: "Mac64".into(),
             pin_sha256: "ab".repeat(32),
             custom_routes: "10.0.0.0/8".into(),
             ..Default::default()
@@ -756,17 +778,20 @@ mod tests {
 
         assert!(!json.contains("secret_account"), "export must not contain username");
         assert!(!json.contains("username"), "export schema must not contain username field");
+        assert!(!json.contains("\"mac\""), "export schema must not contain MAC field");
         assert!(!json.contains("password"), "export schema must not contain password field");
         assert!(!json.contains("original-id"), "export must not leak internal keychain IDs");
         assert!(json.contains("vpn.example.com:10443"));
+        assert!(!json.contains("0011-2233-4455"), "custom MAC value must not be exported");
+        assert!(json.contains("Mac64"));
 
-        let injected = json.replace("\"name\": \"公司网关\"", "\"name\": \"公司网关\", \"username\": \"evil_user\", \"password\": \"evil_pw\"");
+        let injected = json.replace("\"name\": \"公司网关\"", "\"name\": \"公司网关\", \"username\": \"evil_user\", \"password\": \"evil_pw\", \"mac\": \"DEAD-BEEF-0001\"");
         let imported = import_profiles_json(&injected).unwrap();
         assert_eq!(imported.len(), 2);
         assert_eq!(imported[0].name, "公司网关");
         assert_eq!(imported[0].pin_sha256, "ab".repeat(32));
         assert_eq!(imported[0].custom_routes, "10.0.0.0/8");
-        assert!(imported.iter().all(|p| p.username.is_empty()));
+        assert!(imported.iter().all(|p| p.username.is_empty() && p.mac.is_empty()));
         assert!(imported.iter().all(|p| p.id != "original-id"));
 
         let bare_array = serde_json::to_string(&imported).unwrap();

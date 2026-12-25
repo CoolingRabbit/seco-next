@@ -331,8 +331,7 @@ pub fn parse_legacy_config(p: &[u8]) -> Result<NetworkConfig> {
     })
 }
 
-async fn legacy_auth(cfg: &ClientConfig, password: &str) -> Result<u32> {
-    let mut tls = dial_tls(cfg).await?;
+pub fn build_legacy_login_request(cfg: &ClientConfig, password: &str) -> String {
     let mac_no_dash = cfg.mac_string().replace('-', "");
     let path = format!(
         "/netextension/netextensionlogin.html?SelectLanguage=0&UserName={}&Password={}&MacAddress={}&SVN_Seco_AaA=1",
@@ -340,16 +339,22 @@ async fn legacy_auth(cfg: &ClientConfig, password: &str) -> Result<u32> {
         escape_cred(password),
         mac_no_dash
     );
-    let req = format!(
+    format!(
         "GET {path} HTTP/1.1\r\n\
 Accept: image/gif, image/x-xbitmap, image/jpeg, image/pjpeg, application/msword, application/vnd.ms-excel, application/vnd.ms-powerpoint, */*\r\n\
 Accept-Language: zh-cn\r\n\
 Accept-Encoding: gzip, deflate\r\n\
 User-Agent: Mozilla/4.0 (compatible; MSIE 6.0; NT 5.1; SV1; .NET CLR 2.0.50727)\r\n\
-OS=Windows64\r\n\
+OS={}\r\n\
 Host: {}\r\n\r\n",
+        cfg.client_os_tag(),
         cfg.authority()
-    );
+    )
+}
+
+async fn legacy_auth(cfg: &ClientConfig, password: &str) -> Result<u32> {
+    let mut tls = dial_tls(cfg).await?;
+    let req = build_legacy_login_request(cfg, password);
     let req_buf = zeroize::Zeroizing::new(req.into_bytes());
     tokio::time::timeout(cfg.timeout(), tls.write_all(&req_buf))
         .await
@@ -1298,5 +1303,30 @@ pub async fn connect_tunnel(
             handle.abort();
             Err(SecoError::Timeout("连接与登录流程超时".into()))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_login_request_matches_official_macos_fingerprint() {
+        let mut cfg = ClientConfig::default();
+        cfg.gateway = "vpn.example.com:10443".into();
+        cfg.username = "user+name".into();
+        cfg.mac = Some("3C:22:FB:01:02:AB".into());
+        let req = build_legacy_login_request(&cfg, "p&w");
+
+        assert!(req.starts_with("GET /netextension/netextensionlogin.html?SelectLanguage=0&UserName=user%2Bname&Password=p%26w&MacAddress=3C22FB0102AB&SVN_Seco_AaA=1 HTTP/1.1\r\n"));
+        assert!(req.contains("User-Agent: Mozilla/4.0 (compatible; MSIE 6.0; NT 5.1; SV1; .NET CLR 2.0.50727)\r\n"));
+        let expected_os = if cfg!(target_os = "macos") { "OS=Mac64\r\n" } else { "OS=Windows64\r\n" };
+        assert!(req.contains(expected_os), "expected OS header {expected_os:?} in request");
+        assert!(req.ends_with("Host: vpn.example.com:10443\r\n\r\n"));
+
+        cfg.client_os = Some("Windows64\r\nX-Inject: 1".into());
+        let req2 = build_legacy_login_request(&cfg, "pw");
+        assert!(req2.contains("OS=Windows64X-Inject1\r\n"));
+        assert!(!req2.contains("X-Inject:"));
     }
 }

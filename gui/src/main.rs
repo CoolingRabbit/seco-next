@@ -145,6 +145,8 @@ struct AppView {
     f_gateway: Entity<TextInput>,
     f_user: Entity<TextInput>,
     f_password: Entity<TextInput>,
+    f_mac: Entity<TextInput>,
+    f_client_os: Entity<TextInput>,
     f_domain: Entity<TextInput>,
     f_listen: Entity<TextInput>,
     f_routes: Entity<TextInput>,
@@ -222,6 +224,8 @@ impl AppView {
             f_gateway: mk("vpn.example.com:10443", false, &p0.gateway, cx),
             f_user: mk("VPN 用户名（仅保存在本机）", false, &p0.username, cx),
             f_password: mk("密码（保存在系统钥匙串）", true, &keyring_or_empty(&p0.id), cx),
+            f_mac: mk("留空自动读取本机真实网卡 MAC", false, &p0.mac, cx),
+            f_client_os: mk("默认 Mac64（也可填 Windows64）", false, &p0.client_os, cx),
             f_domain: mk("留空默认使用网关主机名", false, &p0.domain, cx),
             f_listen: mk("127.0.0.1:1080", false, &p0.listen, cx),
             f_routes: mk("如 10.20.0.0/16, 192.168.1.0/24", false, &p0.custom_routes, cx),
@@ -451,6 +455,8 @@ impl AppView {
             vendor: self.vendor_sel.clone(),
             gateway: self.f_gateway.read(cx).value().trim().to_string(),
             username: self.f_user.read(cx).value().trim().to_string(),
+            mac: self.f_mac.read(cx).value().trim().to_string(),
+            client_os: self.f_client_os.read(cx).value().trim().to_string(),
             domain: self.f_domain.read(cx).value().trim().to_string(),
             protocol: self.protocol_sel.clone(),
             transport: self.transport_sel.clone(),
@@ -479,6 +485,8 @@ impl AppView {
             self.f_user.update(cx, |i, cx| i.set_text(&p.username, window, cx));
             let pw = bridge::keyring_load(&p.id).unwrap_or_default();
             self.f_password.update(cx, |i, cx| i.set_text(&pw, window, cx));
+            self.f_mac.update(cx, |i, cx| i.set_text(&p.mac, window, cx));
+            self.f_client_os.update(cx, |i, cx| i.set_text(&p.client_os, window, cx));
             self.f_domain.update(cx, |i, cx| i.set_text(&p.domain, window, cx));
             self.f_listen.update(cx, |i, cx| i.set_text(&p.listen, window, cx));
             self.f_routes.update(cx, |i, cx| i.set_text(&p.custom_routes, window, cx));
@@ -586,6 +594,8 @@ impl AppView {
             pw = bridge::keyring_load(&p.id).unwrap_or_default();
             if !pw.is_empty() {
                 self.f_password.update(cx, |i, cx| i.set_text(&pw, window, cx));
+            self.f_mac.update(cx, |i, cx| i.set_text(&p.mac, window, cx));
+            self.f_client_os.update(cx, |i, cx| i.set_text(&p.client_os, window, cx));
             }
         }
         if !p.vendor_kind().is_implemented() {
@@ -782,7 +792,7 @@ impl AppView {
                         .bg(rgba(0xffffff14))
                         .text_size(px(10.))
                         .text_color(rgba(C_MUTED))
-                        .child("0.2.0"),
+                        .child("0.2.1"),
                 )
                 .child(div().w(px(1.)).h(px(14.)).bg(rgba(0xffffff1a)).mx_1())
                 .child(div().text_size(px(11.)).text_color(rgba(C_MUTED)).child("多协议 SSL VPN")),
@@ -1851,6 +1861,13 @@ impl AppView {
                     .gap_3()
                     .when(self.work_mode_sel != "vpn", |d| d.child(field_block("本地代理监听地址", self.f_listen.clone())))
                     .child(field_block("网段路由（代理模式作白名单，全局模式作分流路由）", self.f_routes.clone())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(field_block("自定义 MAC（留空自动用本机真实 MAC，导出不含此项）", self.f_mac.clone()))
+                    .child(field_block("Legacy OS 请求头标识（默认 Mac64，可填 Windows64）", self.f_client_os.clone())),
             )
             .child(field_block("自定义 CA 证书 PEM 路径（可选）", self.f_ca.clone()));
 

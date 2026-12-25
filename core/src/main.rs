@@ -63,6 +63,12 @@ struct ConnArgs {
     /// 认证域（默认取网关主机名）
     #[arg(long)]
     domain: Option<String>,
+    /// 自定义客户端网卡 MAC（默认自动读取本机真实物理网卡 MAC）
+    #[arg(long)]
+    mac: Option<String>,
+    /// Legacy 请求头 OS 标识（默认 macOS 为 Mac64，也可传 Windows64）
+    #[arg(long)]
+    client_os: Option<String>,
     /// 协议代际模式
     #[arg(long, value_enum, default_value = "auto")]
     protocol: ProtocolArg,
@@ -99,6 +105,8 @@ impl ConnArgs {
             gateway: self.gateway.clone(),
             username: self.user.clone(),
             domain: self.domain.clone(),
+            mac: self.mac.clone(),
+            client_os: self.client_os.clone(),
             protocol_mode: match self.protocol {
                 ProtocolArg::Auto => ProtocolMode::Auto,
                 ProtocolArg::Legacy => ProtocolMode::Legacy,

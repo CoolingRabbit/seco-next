@@ -32,8 +32,12 @@ pub struct ClientConfig {
     /// 认证域（默认为网关主机名）
     pub domain: Option<String>,
     pub username: String,
-    /// 可选指定 MAC（支持 XX:XX:XX:XX:XX:XX 或 XXXX-XXXX-XXXX），默认按用户名+网关派生
+    /// 可选指定 MAC（支持 XX:XX:XX:XX:XX:XX 或 XXXX-XXXX-XXXX）；留空默认取本机真实物理网卡 MAC，取不到再派生
+    #[serde(default)]
     pub mac: Option<String>,
+    /// Legacy 请求头 OS 标识（如 Mac64 / Windows64）；留空 macOS 默认 Mac64
+    #[serde(default)]
+    pub client_os: Option<String>,
     #[serde(default)]
     pub protocol_mode: ProtocolMode,
     #[serde(default)]
@@ -65,6 +69,7 @@ impl Default for ClientConfig {
             domain: None,
             username: String::new(),
             mac: None,
+            client_os: None,
             protocol_mode: ProtocolMode::Auto,
             transport: TransportMode::Auto,
             ca_file: None,
@@ -170,13 +175,30 @@ impl ClientConfig {
             }
             return raw.to_string();
         }
+        if let Some(hw) = crate::mac::hardware_mac_string() {
+            return hw;
+        }
         use sha2::{Digest, Sha256};
         let mut sum = Sha256::digest(format!("{}|{}", self.username, self.gateway).as_bytes()).to_vec();
         sum[0] = (sum[0] | 0x02) & 0xFE;
-        format!(
-            "{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}",
-            sum[0], sum[1], sum[2], sum[3], sum[4], sum[5]
-        )
+        crate::mac::format_mac_dashed(&[sum[0], sum[1], sum[2], sum[3], sum[4], sum[5]])
+    }
+
+    pub fn client_os_tag(&self) -> String {
+        if let Some(raw) = self.client_os.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let clean: String = raw
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .collect();
+            if !clean.is_empty() {
+                return clean;
+            }
+        }
+        if cfg!(target_os = "macos") {
+            "Mac64".into()
+        } else {
+            "Windows64".into()
+        }
     }
 }
 

@@ -44,6 +44,16 @@ SecoNext 是一款使用 **Rust + GPUI** 编写的原生多协议 SSL VPN 客户
   - 导入时显式丢弃外部文件里可能夹带的任何 `username` / `password` 字段，重新生成本地 ID、绝不写入钥匙串，导入完成后提示用户填写本机凭据。
   - 支持通过 macOS 原生文件对话框导入/导出单文件（兼容单对象、裸数组或标准 bundle JSON）。
 
+## 客户端指纹与网关兼容性
+
+针对部分网关对客户端来源的识别策略，客户端在协议与请求特征上向官方 macOS 客户端对齐（仅做正常协议互操作）：
+
+- **真实网卡 MAC**：默认通过 `getifaddrs` 读取本机真实物理网卡（优先 `en0`，跳过 `utun` / `awdl` / `bridge` 等虚拟接口）的硬件 MAC，格式化为官方同款大写 `XXXX-XXXX-XXXX`（与官方二进制 `sysctl` 路由取网卡行为一致，系统开启 Wi-Fi 私有地址时读到的也是同一地址）；读不到时才回退到哈希派生 MAC。界面与 CLI（`--mac`）均可手动覆盖。
+- **OS 请求头与 HTTP 模板**：Legacy 登录使用与官方 macOS 客户端一致的 `GET` 路径、`User-Agent`、请求头顺序和 `OS=Mac64` 请求头（`OS=` 值可在界面或 `--client-os` 中改为 `Windows64` 等，内容经严格字符白名单过滤防止请求头注入）。`plugin auth` 用的 `POST /login.html` 分支属于网页插件登录，不用于 SSL VPN 主流程。
+- **TLS / 帧特征**：不发送浏览器风格 ALPN（`alpn_protocols` 清空）；`FirstConnect` 与 `AUTH` TLV1/2/3 布局对齐成熟实现。
+
+> **能力边界**：以上仅对齐协议兼容性特征，**不会伪造 CEPS 终端合规检查的安全上报**（主机补丁、杀毒状态等）。若网关强制要求终端合规检查，客户端会明确报错终止，需由网管侧调整策略或放行。TLS 栈为 `rustls`（与官方 OpenSSL 的 JA3 握手指纹不同），目前企业 SVN 网关鉴权主要依赖上述 HTTP/TLV 参数而非 JA3 白名单。
+
 ## 两种工作模式
 
 1. **本地代理（免 root，默认）**：进程内运行 `smoltcp` 用户态 IPv4 协议栈，监听本地混合 **SOCKS5（TCP CONNECT / UDP ASSOCIATE）+ HTTP（CONNECT / 绝对 URI）** 代理（默认 `127.0.0.1:1080`），支持内网 DNS 解析与目标网段白名单（设置页「网段路由」留空则不限制）。适合浏览器、终端和开发工具按应用走内网。
@@ -102,7 +112,7 @@ sudo ./core/target/release/seco-core vpn -g vpn.example.com:10443 -u 用户名 \
   --pin <证书SHA256指纹> --route 10.20.0.0/16
 ```
 
-`ConnArgs` 支持 `--vpn-protocol huawei|openconnect|fortinet`（后两者当前会明确返回「规划中」错误），监督模式支持 `--status-file`（含实时 `tx_bytes` / `rx_bytes` / `uptime_secs`）、`--stop-file` 与 `--mfa-file`。
+`ConnArgs` 支持 `--vpn-protocol huawei|openconnect|fortinet`、`--mac`、`--client-os`（后两者当前会明确返回「规划中」错误），监督模式支持 `--status-file`（含实时 `tx_bytes` / `rx_bytes` / `uptime_secs`）、`--stop-file` 与 `--mfa-file`。
 
 ## 测试与本地模拟网关
 
