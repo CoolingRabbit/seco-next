@@ -50,6 +50,8 @@ SecoNext 是一款使用 **Rust + GPUI** 编写的原生多协议 SSL VPN 客户
 
 - **真实网卡 MAC**：默认通过 `getifaddrs` 读取本机真实物理网卡（优先 `en0`，跳过 `utun` / `awdl` / `bridge` 等虚拟接口）的硬件 MAC，格式化为官方同款大写 `XXXX-XXXX-XXXX`（与官方二进制 `sysctl` 路由取网卡行为一致，系统开启 Wi-Fi 私有地址时读到的也是同一地址）；读不到时才回退到哈希派生 MAC。界面与 CLI（`--mac`）均可手动覆盖。
 - **OS 请求头与 HTTP 模板**：Legacy 登录使用与官方 macOS 客户端一致的 `GET` 路径、`User-Agent`、请求头顺序和 `OS=Mac64` 请求头（`OS=` 值可在界面或 `--client-os` 中改为 `Windows64` 等，内容经严格字符白名单过滤防止请求头注入）。`plugin auth` 用的 `POST /login.html` 分支属于网页插件登录，不用于 SSL VPN 主流程。
+- **`FirstConnect` 帧内系统指纹**：逆向官方构造函数（`0x1000d8570`）确认，偏移 `+8` 会话号字段为 `FF FF FF FF`，64 字节系统信息区（偏移 `16..80`）写入 OS 标识字符串（默认 `Mac64`）后补零，尾部为 `00 01 00 00`；本客户端已全部逐字节对齐。
+- **TLS 协议版本伪装（默认最高 TLS 1.2）**：官方 `SecoClientCS` 静态链接的是 **OpenSSL 1.1.0d**，不含 TLS 1.3 能力；因此本客户端默认只发送 **TLS 1.2** ClientHello（`FirstConnect` 系统标识与 `OS=` 头联动一致），避免握手第一步就暴露比官方更高的 TLS 代际。需要 TLS 1.3 时可在设置页关闭「TLS 1.2 伪装」开关或传 CLI `--tls13`。
 - **TLS / 帧特征**：不发送浏览器风格 ALPN（`alpn_protocols` 清空）；`FirstConnect` 与 `AUTH` TLV1/2/3 布局对齐成熟实现。
 
 > **能力边界**：以上仅对齐协议兼容性特征，**不会伪造 CEPS 终端合规检查的安全上报**（主机补丁、杀毒状态等）。若网关强制要求终端合规检查，客户端会明确报错终止，需由网管侧调整策略或放行。TLS 栈为 `rustls`（与官方 OpenSSL 的 JA3 握手指纹不同），目前企业 SVN 网关鉴权主要依赖上述 HTTP/TLV 参数而非 JA3 白名单。
@@ -112,14 +114,14 @@ sudo ./core/target/release/seco-core vpn -g vpn.example.com:10443 -u 用户名 \
   --pin <证书SHA256指纹> --route 10.20.0.0/16
 ```
 
-`ConnArgs` 支持 `--vpn-protocol huawei|openconnect|fortinet`、`--mac`、`--client-os`（后两者当前会明确返回「规划中」错误），监督模式支持 `--status-file`（含实时 `tx_bytes` / `rx_bytes` / `uptime_secs`）、`--stop-file` 与 `--mfa-file`。
+`ConnArgs` 支持 `--vpn-protocol huawei|openconnect|fortinet`、`--mac`、`--client-os`、`--tls13`（后两者当前会明确返回「规划中」错误），监督模式支持 `--status-file`（含实时 `tx_bytes` / `rx_bytes` / `uptime_secs`）、`--stop-file` 与 `--mfa-file`。
 
 ## 测试与本地模拟网关
 
 项目自带纯 Rust 模拟华为 SVN 网关（支持 Legacy/V1、UDP 模式 3/4、MFA、内网 HTTP/TCP 回显、DNS 与 ICMP 模拟），不依赖真实公司网络即可做全链路回归：
 
 ```bash
-cd core && cargo test      # 9 个单元测试 + 5 个模拟网关集成测试
+cd core && cargo test      # 11 个单元测试 + 6 个模拟网关集成测试
 cd ../gui && cargo test    # 导入导出凭据脱敏单元测试
 
 # 单独启动带 MFA 的 V1 模拟网关（输出随机监听端口与指纹 JSON）
@@ -135,7 +137,7 @@ cargo run --example mock_gw --release -- --kind v1 --mfa --user alice --password
   - L2TP / L2TP over IPSec（不同协议栈）。
   - CEPS 终端合规检查：若网关强制要求主机合规上报，客户端**明确报错拒绝，绝不伪造合规上报**。
   - 国密 GMSSL、PKI / USB-Key 证书登录、IPv6 隧道、Legacy 网关网页式短信接口（当前 MFA 仅接入 V1 代际）。
-  - TLS 最低版本为 **TLS 1.2**（rustls 安全基线）；若老旧网关只开放 TLS 1.0/1.1，握手会失败，需要升级网关 TLS 策略。
+  - TLS 最低版本为 **TLS 1.2**（rustls 安全基线），默认最高也为 **TLS 1.2**（伪装官方 OpenSSL 1.1.0d 特征）；若老旧网关只开放 TLS 1.0/1.1 握手会失败。另外 `rustls` ring 加密提供器仅实现 AEAD 套件（6 个 TLS 1.2 ECDHE-AEAD 套件），不含官方 OpenSSL 列表中的 CBC 套件，密码套件列表长度与顺序与原生 OpenSSL 仍有差异，但协议版本、FirstConnect 系统区与 HTTP/TLV 参数均已对齐。
 - 外层 HTTP `CONNECT` 代理（`outer_proxy`）已支持，但其下 UDP 隧道会回退到 TCP。
 
 ## 许可证

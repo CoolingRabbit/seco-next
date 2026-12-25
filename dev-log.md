@@ -134,3 +134,18 @@ Harness：Kimi Code Desktop 1.8.0
   - CLI 新增 `--mac`、`--client-os`；GUI `Profile` 新增 `mac`/`client_os` 及设置页两个可选输入框；utun 子进程参数透传。版本升至 `0.2.1`。
   - 隐私强化：`ExportProfile` 不含 `mac` 字段，导入同样清空 `mac`（分享配置不泄露本机 MAC，各端自动用本机真实 MAC）；单元测试验证非空自定义 MAC 也不会被导出或注入导入。
 - 验证：`core` 11 单元 + 5 模拟网关集成测试全绿零警告（Legacy TCP/UDP 集成测试经新 `OS=Mac64` 请求头与真实 MAC 完成真实 TLS 登录）；`gui` 脱敏测试通过；release 重打包签名并安装到 `/Applications/SecoNext.app`。
+
+## 官方客户端握手与帧级伪装（0.3.0，2026-12-25）
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
+
+- 主人要求进一步做「客户端伪装」。以协议互操作与客户端身份特征对齐为范围，不伪造 CEPS 安全上报。
+- 逆向核实新发现（系统 `objdump` + Python RIP 相对寻址/立即数扫描）：
+  - 官方 `FirstConnect` 构造函数位于 `0x1000d8570`（通过 `0x144` 立即数与 `get_os_name` 调用 `0x1000d8657` 定位）：`+8` 字段写入 `0xFFFFFFFF`（字节 `FF FF FF FF`），`+16` 起 64 字节区拷贝上下文 OS 字符串（macOS 为 `Mac64`）后补零，域在 `+80`，尾 4 字节写出 `00 01 00 00`。此前本实现 `+8` 写 0、OS 信息区全零。
+  - 二进制字符串 `OpenSSL 1.1.0d` 且无 `TLS_AES_*` 套件名：官方静态 OpenSSL 版本为 **1.1.0d**（无 TLS 1.3 支持），而本实现 rustls 原先默认提供 TLS 1.3，ClientHello 在版本代际上即暴露非官方客户端。
+- 实现改动（版本升至 `0.3.0`）：
+  - `build_first_connect(domain, os_tag)` 按官方字节对齐：`b[8..12]=FF FF FF FF`、`b[16..80]` 写 `os_tag` 补零（与 `client_os_tag()` 联动，例如 `client_os` 设 `Windows64` 时 `FirstConnect` 系统区同步为 `Windows64`）。`tls.rs` 的 `probe_gateway` 改为复用同一构造函数，删除旧重复手工拼包。
+  - `ClientConfig` 新增 `tls1_2_only`（serde 默认与 Default 均为 `true`）；`build_client_config` 与 `build_capture_config` 在开启时只提供 `TLS12`，关闭（GUI「TLS 1.2 伪装」开关或 CLI `--tls13`）时开放 TLS 1.3。`Profile` 同步持久化该字段，utun 子进程透传 `--tls13`。
+  - 如实记录剩余差异：rustls ring 仅提供 AEAD 套件（无 CBC），密码套件列表长度与 OpenSSL 1.1.0d 仍有差异。
+- 验证：新增单元测试断言 `FirstConnect` 关键字节；新增集成测试 `tls12_default_matches_official_and_tls13_optional` 实测握手协商默认 TLS 1.2、关闭开关后 TLS 1.3。`core` 11 单元 + 6 集成全绿零警告，`gui` 测试通过；release 打包签名并安装到 `/Applications/SecoNext.app`。同步更新 README 与 `docs/protocol-notes.md`（修正原笔记 `SID 0` 旧描述）。
