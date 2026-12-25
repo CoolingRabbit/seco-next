@@ -1,9 +1,12 @@
-# SecoClient 逆向与新版重构开发日志
+# SecoNext 开发日志
+
+本文档记录项目开发与验证过程，遵循日志规范：每个小节记录当次开发实际使用的 `Model` 与 `Harness`。早期小节为历史记录（例如早期阶段仓库曾设为私有、提交邮箱当时使用隐藏地址），现状以 README 与最新小节为准。
+
+
+## 2026-12-25 项目启动与安装包静态解包
 
 Model：Kimi K3.2 Flash · High
 Harness：Kimi Code Desktop 1.8.0
-
-## 2026-12-25 项目启动与安装包静态解包
 
 - 目标样本：`~/Downloads/secoclient-macosx-7.0.2.26.tar`
   - SHA-256：`0eaf1db401e2d4b0f05baea6739cf17df7c3dd63a015a6ab2c3fb6860dde87eb`
@@ -22,7 +25,10 @@ Harness：Kimi Code Desktop 1.8.0
   - HTTP 认证登录参数模板：`UserName=%s&Password=%s&MacAddress=%s&%s&SelectLanguage=%d&VerificationCode=&VerificationCodeId=&aaa=1`，路径 `/netextension/netextensionlogin.html?SelectLanguage=0&` 与 `/login.html`；会话 Cookie：`SVN_SessionID`；短信校验接口 `/checkrdsverificationcode.html`；注销接口 `/logout.html`。
   - 隧道模式：可靠（SSL/TLS TCP）、快速（UDPS UDP，Legacy 模式 3 为 AES-128-CBC）、自适应（UDP 探测超时回退 SSL）。分流路由支持 full / split / manual 三种模式。
 
-## 公开生态与许可证核查
+## 2026-12-25 公开生态与许可证核查
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
 
 - 华为 2022 年停更 SecoClient，后继产品为联软 UniVPN（底层同为华为 SVN NEM 协议）。
 - 公开协议逆向资料：吾爱破解 `thread-2134524`（2026-10-27，含 V1/Legacy 帧格式、命令字、REQVIP 布局、UDP 模式 2/3/4、心跳重连、CEPS 魔数与纯 ACK 丢包问题说明）。
@@ -31,18 +37,27 @@ Harness：Kimi Code Desktop 1.8.0
   2. `howtomakeaname/univpn-cli`：V1 IPv4-over-TLS，支持密码 + 短信/邮箱 MFA，gVisor 用户态栈代理模式（无 Legacy 支持）。
   3. `Bruce-lhq/univpn-connect`：OpenConnect 补丁核心 + Python GUI/CLI，支持 macOS arm64 utun 真机验证（V1 密码认证）。
 
-## 工具链准备
+## 2026-12-25 工具链准备
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
 
 - 用户批准安装用户级 Rust 工具链（无需 sudo，不修改 shell rc 全局配置）。
 - 从 `https://mirrors.ustc.edu.cn/rust-static` 下载 `rustup-init`（sha256 校验通过），安装 stable `rustc 1.101.0` / `cargo 1.101.0`（minimal profile）到 `~/.cargo` 与 `~/.rustup`。
 - 配置 `~/.cargo/config.toml` 使用字节 rsproxy sparse crates 镜像（安装前确认该文件不存在，未覆盖用户配置）。
 
-## 当前方案
+## 2026-12-25 初始技术方案选型
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
 
 - 用户已选定：联网同时支持免 root 代理模式与全局 utun 模式；认证支持账号密码并预留短信/邮箱 MFA 输入；密码稍后由用户在 App 内自行填写实测。
 - 核心引擎用 Rust 实现（独立于 UI，既能作为库/CLI 独立运行，又能被 SwiftUI 或 GPUI 界面通过 JSON Lines IPC 调用）。
 
 ## 2026-12-25 新版实现与自动化验证结果（Rust + GPUI）
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
 
 - 用户选定：Rust 协议引擎 + GPUI 纯 Rust 跨平台界面；支持免 root 代理模式与全局 utun 模式、账号密码 + MFA 预留。
 - Rust 工具链：用户批准后经中科大 USTC 镜像安装 rustup + rustc 1.101.0（sha256 校验通过），crates 使用 rsproxy sparse 镜像；环境要点已记入全局 `~/.kimi-code/AGENTS.md` 简易记忆空间。
@@ -149,3 +164,24 @@ Harness：Kimi Code Desktop 1.8.0
   - `ClientConfig` 新增 `tls1_2_only`（serde 默认与 Default 均为 `true`）；`build_client_config` 与 `build_capture_config` 在开启时只提供 `TLS12`，关闭（GUI「TLS 1.2 伪装」开关或 CLI `--tls13`）时开放 TLS 1.3。`Profile` 同步持久化该字段，utun 子进程透传 `--tls13`。
   - 如实记录剩余差异：rustls ring 仅提供 AEAD 套件（无 CBC），密码套件列表长度与 OpenSSL 1.1.0d 仍有差异。
 - 验证：新增单元测试断言 `FirstConnect` 关键字节；新增集成测试 `tls12_default_matches_official_and_tls13_optional` 实测握手协商默认 TLS 1.2、关闭开关后 TLS 1.3。`core` 11 单元 + 6 集成全绿零警告，`gui` 测试通过；release 打包签名并安装到 `/Applications/SecoNext.app`。同步更新 README 与 `docs/protocol-notes.md`（修正原笔记 `SID 0` 旧描述）。
+
+## 2026-12-25 真实网关无账户连接实测
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
+
+- 主人在原版客户端截图中提供了真实网关（地址与证书指纹不写入公开仓库）：端口 `5443`，「自适应模式」，未勾选「国密算法」，勾选「路由覆盖」。
+- 直连 TCP 与 TLS 1.2 握手成功（套件 `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`），证书为华为自签证书（系统 CA 默认不信任，符合预期）；用探测到的叶子证书 SHA-256 指纹做 Pin 后握手验证通过。
+- 发送改进后的 `FirstConnect` 探测后网关响应被识别为 `Legacy` 代际。
+- 以测试占位账号通过 `--password-stdin` 发起 Legacy 登录请求：网关毫秒级返回官方二进制认证响应头 `0xF0F0F0F0` 与负状态码 `-5`（未返回 HTML 页面、未发生协议断开）。
+- 结合官方二进制返回码分支核对：`-11`/`-12` 为单独特殊分支，`-5` 归通用认证失败类（与账号密码无效被拒一致），说明请求格式与客户端特征已被网关解析接受。
+- 未验证项：因无有效账号，虚拟 IP 分配、路由下发、数据隧道及真实登录后的 CEPS 检查均未覆盖。测试结束后清理了临时状态文件，未遗留后台进程，网关 IP 与指纹未写入 Git。
+
+## 2026-12-25 仓库文档规范化整理
+
+Model：Kimi K3.2 Flash · High
+Harness：Kimi Code Desktop 1.8.0
+
+- 区分文档职责：`docs/protocol-notes.md` 明确标注为「协议技术参考笔记（非开发日志）」，重写 FirstConnect/传输层 TLS 基线等段落，去掉夹杂其中的改动说明口吻，只保留协议事实；开发过程统一记入根目录 `dev-log.md`。
+- 整理 `dev-log.md` 结构：去掉文件顶部游离的 Model/Harness 行，统一在每个 `##` 小节标题下放置 `Model` 与 `Harness`；早期五个缺字段的小节经核对本会话 `wire.jsonl` 中模型标识（`kimi-code/k3.2-flash`）与当前 Harness 版本（`1.8.0`）后补齐，并将早期三个非日期标题统一为日期标题。
+- 按主人要求大幅精简 `README.md`：只保留「软件是做什么的」「怎么用」「仓库结构」三个部分（去掉冗长的设计说明、矩阵长表与边界论述，保留必要构建/安装/CLI/测试命令与目录树）。
