@@ -1,0 +1,12 @@
+.DS_Store
+original/
+extracted/
+pkg-expanded/
+analysis/
+docs/original-manual-*.txt
+core/target/
+gui/target/
+macos-app/build/
+build/
+*.app/
+*.log
