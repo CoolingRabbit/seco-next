@@ -31,6 +31,8 @@ pub struct Profile {
     pub mac: String,
     #[serde(default)]
     pub client_os: String,
+    #[serde(default = "default_tls12_only")]
+    pub tls1_2_only: bool,
     #[serde(default)]
     pub domain: String,
     #[serde(default = "default_auto")]
@@ -56,6 +58,7 @@ fn default_vendor() -> String { "huawei".into() }
 fn default_auto() -> String { "auto".into() }
 fn default_work_mode() -> String { "proxy".into() }
 fn default_listen() -> String { "127.0.0.1:1080".into() }
+fn default_tls12_only() -> bool { true }
 
 impl Default for Profile {
     fn default() -> Self {
@@ -67,6 +70,7 @@ impl Default for Profile {
             username: String::new(),
             mac: String::new(),
             client_os: String::new(),
+            tls1_2_only: true,
             domain: String::new(),
             protocol: "auto".into(),
             transport: "auto".into(),
@@ -128,6 +132,7 @@ impl Profile {
             pin_sha256: if self.pin_sha256.trim().is_empty() { None } else { Some(self.pin_sha256.trim().to_string()) },
             custom_routes: self.routes_list(),
             full_tunnel: self.full_tunnel,
+            tls1_2_only: self.tls1_2_only,
             ..Default::default()
         }
     }
@@ -143,6 +148,8 @@ struct ExportProfile {
     domain: String,
     #[serde(default)]
     client_os: String,
+    #[serde(default = "default_tls12_only")]
+    tls1_2_only: bool,
     #[serde(default = "default_auto")]
     protocol: String,
     #[serde(default = "default_auto")]
@@ -177,6 +184,7 @@ pub fn export_profiles_json(profiles: &[Profile]) -> Result<String, String> {
             gateway: p.gateway.clone(),
             domain: p.domain.clone(),
             client_os: p.client_os.clone(),
+            tls1_2_only: p.tls1_2_only,
             protocol: p.protocol.clone(),
             transport: p.transport.clone(),
             work_mode: p.work_mode.clone(),
@@ -521,6 +529,9 @@ impl Bridge {
         if !profile.client_os.trim().is_empty() {
             args.push("--client-os".into());
             args.push(profile.client_os.trim().to_string());
+        }
+        if !profile.tls1_2_only {
+            args.push("--tls13".into());
         }
         args.push("--protocol".into());
         args.push(profile.protocol.clone());

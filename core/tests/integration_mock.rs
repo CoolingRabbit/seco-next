@@ -542,3 +542,19 @@ async fn proxy_socks5_domain_and_http_end_to_end() {
     }
     session.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tls12_default_matches_official_and_tls13_optional() {
+    let mock = start_mock(MockSpec { kind: "v1", username: "alice", password: "pw12345", mfa: false, udp: false }).await;
+    let mut cfg = make_cfg(&mock, ProtocolMode::V1, TransportMode::Tcp);
+    assert!(cfg.tls1_2_only);
+
+    let stream12 = seco_core::tls::dial_tls(&cfg).await.expect("TLS1.2 dial failed");
+    assert_eq!(stream12.get_ref().1.protocol_version(), Some(rustls::ProtocolVersion::TLSv1_2));
+    drop(stream12);
+
+    cfg.tls1_2_only = false;
+    let stream13 = seco_core::tls::dial_tls(&cfg).await.expect("TLS1.3 dial failed");
+    assert_eq!(stream13.get_ref().1.protocol_version(), Some(rustls::ProtocolVersion::TLSv1_3));
+    drop(stream13);
+}

@@ -4425,7 +4425,7 @@ checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 
 [[package]]
 name = "seco-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
@@ -4450,7 +4450,7 @@ dependencies = [
 
 [[package]]
 name = "seco-gui"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "gpui",
  "gpui_platform",

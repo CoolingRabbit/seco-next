@@ -137,15 +137,20 @@ fn normalize_routes(vpn: &ClientConfig, mut ncfg: NetworkConfig) -> NetworkConfi
     ncfg
 }
 
-pub fn build_first_connect(domain: &str) -> Result<Vec<u8>> {
+pub fn build_first_connect(domain: &str, os_tag: &str) -> Result<Vec<u8>> {
     if domain.is_empty() || domain.len() > 255 || domain.contains('\0') {
         return Err(SecoError::Config("认证域长度需为 1..=255 且不含 NUL".into()));
+    }
+    if os_tag.is_empty() || os_tag.len() > 63 || os_tag.contains('\0') || os_tag.contains(['\r', '\n']) {
+        return Err(SecoError::Config("FirstConnect OS 标识需为 1..=63 字节且不含控制字符".into()));
     }
     let mut b = vec![0u8; 340];
     b[0..4].copy_from_slice(&0xFEFC_EFBEu32.to_be_bytes());
     b[4..8].copy_from_slice(&MAGIC_V1.to_be_bytes());
+    b[8..12].copy_from_slice(&[0xff, 0xff, 0xff, 0xff]);
     b[12..14].copy_from_slice(&0x001Du16.to_be_bytes());
     b[14..16].copy_from_slice(&0x0144u16.to_be_bytes());
+    b[16..16 + os_tag.len()].copy_from_slice(os_tag.as_bytes());
     b[80..80 + domain.len()].copy_from_slice(domain.as_bytes());
     b[337] = 1;
     Ok(b)
@@ -694,7 +699,7 @@ async fn connect_v1_once(
     let (mut ctrl_reader, ctrl_writer) = split_tls(tls);
 
     // FirstConnect 仅做探测/握手，部分网关响应 cmd 0x00 或 Legacy 帧，失败不阻塞认证。
-    let fc = build_first_connect(&cfg.domain())?;
+    let fc = build_first_connect(&cfg.domain(), &cfg.client_os_tag())?;
     write_bytes(&ctrl_writer, &fc).await?;
     match tokio::time::timeout(Duration::from_secs(3), ctrl_reader.next()).await {
         Ok(Ok(_)) => {}
@@ -759,7 +764,7 @@ async fn reconnect_v1_once(
 ) -> Result<V1Live> {
     let ctrl_tls = dial_tls(cfg).await?;
     let (mut ctrl_reader, ctrl_writer) = split_tls(ctrl_tls);
-    let fc = build_first_connect(&cfg.domain())?;
+    let fc = build_first_connect(&cfg.domain(), &cfg.client_os_tag())?;
     write_bytes(&ctrl_writer, &fc).await?;
     let _ = tokio::time::timeout(Duration::from_secs(2), ctrl_reader.next()).await;
 
@@ -1007,7 +1012,7 @@ async fn pump_v1(
 
 pub async fn probe_is_v1(cfg: &ClientConfig) -> Result<bool> {
     let mut tls = dial_tls(cfg).await?;
-    let fc = build_first_connect(&cfg.domain())?;
+    let fc = build_first_connect(&cfg.domain(), &cfg.client_os_tag())?;
     tls.write_all(&fc).await?;
     let mut hdr = [0u8; 4];
     let res = tokio::time::timeout(Duration::from_secs(4), tls.read_exact(&mut hdr)).await;
@@ -1323,6 +1328,18 @@ mod tests {
         let expected_os = if cfg!(target_os = "macos") { "OS=Mac64\r\n" } else { "OS=Windows64\r\n" };
         assert!(req.contains(expected_os), "expected OS header {expected_os:?} in request");
         assert!(req.ends_with("Host: vpn.example.com:10443\r\n\r\n"));
+
+        let fc = build_first_connect("default", "Mac64").unwrap();
+        assert_eq!(fc.len(), 340);
+        assert_eq!(&fc[8..12], &[0xff, 0xff, 0xff, 0xff]);
+        assert_eq!(&fc[16..21], b"Mac64");
+        assert!(fc[21..80].iter().all(|&b| b == 0));
+        assert_eq!(&fc[80..87], b"default");
+        assert_eq!(&fc[336..340], &[0x00, 0x01, 0x00, 0x00]);
+
+        let fc_win = build_first_connect("default", "Windows64").unwrap();
+        assert_eq!(&fc_win[16..25], b"Windows64");
+        assert!(fc_win[25..80].iter().all(|&b| b == 0));
 
         cfg.client_os = Some("Windows64\r\nX-Inject: 1".into());
         let req2 = build_legacy_login_request(&cfg, "pw");

@@ -153,8 +153,11 @@ impl ServerCertVerifier for CaptureVerifier {
 pub fn build_client_config(vpn: &VpnConfig) -> Result<Arc<ClientConfig>> {
     let prov = provider();
     let pin = vpn.pin_hex().map_err(SecoError::Config)?;
-    let versions: &[&'static rustls::SupportedProtocolVersion] =
-        &[&rustls::version::TLS13, &rustls::version::TLS12];
+    let versions: &[&'static rustls::SupportedProtocolVersion] = if vpn.tls1_2_only {
+        &[&rustls::version::TLS12]
+    } else {
+        &[&rustls::version::TLS13, &rustls::version::TLS12]
+    };
 
     let config = if let Some(hex_pin) = pin {
         let mut pin_arr = [0u8; 32];
@@ -185,13 +188,18 @@ pub fn build_client_config(vpn: &VpnConfig) -> Result<Arc<ClientConfig>> {
     Ok(Arc::new(config))
 }
 
-pub fn build_capture_config() -> Arc<ClientConfig> {
+pub fn build_capture_config(tls1_2_only: bool) -> Arc<ClientConfig> {
     let prov = provider();
     let inner = WebPkiServerVerifier::builder_with_provider(load_roots(None).unwrap_or_else(|_| RootCertStore::empty()).into(), prov.clone())
         .build()
         .expect("webpki verifier");
+    let versions: &[&'static rustls::SupportedProtocolVersion] = if tls1_2_only {
+        &[&rustls::version::TLS12]
+    } else {
+        &[&rustls::version::TLS13, &rustls::version::TLS12]
+    };
     let mut cfg = ClientConfig::builder_with_provider(prov)
-        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
+        .with_protocol_versions(versions)
         .expect("tls versions")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(CaptureVerifier {
@@ -288,7 +296,7 @@ pub async fn probe_gateway(gateway_host_port: &str) -> Result<TlsProbeInfo> {
     drop(sys_trust_result);
 
     // 2) 捕获模式读取证书与协议版本信息（不发送任何凭据）。
-    let connector = TlsConnector::from(build_capture_config());
+    let connector = TlsConnector::from(build_capture_config(cfg.tls1_2_only));
     let sni = cfg.server_name();
     let sn = ServerName::try_from(sni.clone())
         .map_err(|_| SecoError::Config(format!("无效服务器名: {sni}")))?;
@@ -333,7 +341,7 @@ pub async fn probe_gateway(gateway_host_port: &str) -> Result<TlsProbeInfo> {
         let conn_res = if !allow_untrusted && system_ca_trusted {
             dial_tls(&cfg).await
         } else if allow_untrusted {
-            let c2 = TlsConnector::from(build_capture_config());
+            let c2 = TlsConnector::from(build_capture_config(cfg.tls1_2_only));
             let sn2 = ServerName::try_from(sni.clone())
                 .map_err(|_| SecoError::Config(format!("无效服务器名: {sni}")))?;
             let tcp2 = connect_tcp(&cfg.authority(), timeout_dur).await?;
@@ -346,16 +354,7 @@ pub async fn probe_gateway(gateway_host_port: &str) -> Result<TlsProbeInfo> {
             continue;
         };
         if let Ok(mut c) = conn_res {
-            let mut fc = vec![0u8; 340];
-            fc[0..4].copy_from_slice(&0xFEFC_EFBEu32.to_be_bytes());
-            fc[4..8].copy_from_slice(&MAGIC_V1.to_be_bytes());
-            fc[12..14].copy_from_slice(&0x001Du16.to_be_bytes());
-            fc[14..16].copy_from_slice(&0x0144u16.to_be_bytes());
-            let dom = cfg.domain();
-            let bytes = dom.as_bytes();
-            let n = bytes.len().min(256);
-            fc[80..80 + n].copy_from_slice(&bytes[..n]);
-            fc[337] = 1;
+            let fc = crate::session::build_first_connect(&cfg.domain(), &cfg.client_os_tag())?;
             if tokio::time::timeout(Duration::from_secs(5), c.write_all(&fc))
                 .await
                 .map(|r| r.is_ok())

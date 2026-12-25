@@ -158,6 +158,7 @@ struct AppView {
     transport_sel: String,
     work_mode_sel: String,
     full_tunnel_flag: bool,
+    tls12_only_flag: bool,
 
     view: PageView,
     view_gen: u64,
@@ -237,6 +238,7 @@ impl AppView {
             transport_sel: p0.transport.clone(),
             work_mode_sel: p0.work_mode.clone(),
             full_tunnel_flag: p0.full_tunnel,
+            tls12_only_flag: p0.tls1_2_only,
             profiles,
             selected_id,
             view: PageView::Home,
@@ -463,6 +465,7 @@ impl AppView {
             work_mode: self.work_mode_sel.clone(),
             listen: nonempty_or(self.f_listen.read(cx).value(), "127.0.0.1:1080"),
             full_tunnel: self.full_tunnel_flag,
+            tls1_2_only: self.tls12_only_flag,
             custom_routes: self.f_routes.read(cx).value(),
             ca_file: self.f_ca.read(cx).value().trim().to_string(),
             pin_sha256: self.f_pin.read(cx).value().trim().to_string(),
@@ -497,6 +500,7 @@ impl AppView {
             self.transport_sel = p.transport;
             self.work_mode_sel = p.work_mode;
             self.full_tunnel_flag = p.full_tunnel;
+            self.tls12_only_flag = p.tls1_2_only;
             self.probe_info = None;
             self.probe_error = None;
             self.dropdown_open = false;
@@ -513,6 +517,7 @@ impl AppView {
         }
         self.selected_id = p.id.clone();
         self.full_tunnel_flag = p.full_tunnel;
+        self.tls12_only_flag = p.tls1_2_only;
         match bridge::save_profiles(&self.profiles) {
             Ok(_) => {
                 if !pw.is_empty() {
@@ -792,7 +797,7 @@ impl AppView {
                         .bg(rgba(0xffffff14))
                         .text_size(px(10.))
                         .text_color(rgba(C_MUTED))
-                        .child("0.2.1"),
+                        .child("0.3.0"),
                 )
                 .child(div().w(px(1.)).h(px(14.)).bg(rgba(0xffffff1a)).mx_1())
                 .child(div().text_size(px(11.)).text_color(rgba(C_MUTED)).child("多协议 SSL VPN")),
@@ -1853,7 +1858,36 @@ impl AppView {
                                     .child(div().w(px(16.)).h(px(16.)).rounded_full().bg(rgba(0xffffffff))),
                             )
                             .child(div().text_size(px(12.)).text_color(rgba(C_TEXT)).child("全隧道")),
-                    ),
+                    )
+                    .when(self.vendor_sel == "huawei", |d| {
+                        let tls12 = self.tls12_only_flag;
+                        d.child(
+                            div()
+                                .id("btn-tls12-only")
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.tls12_only_flag = !this.tls12_only_flag;
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .w(px(34.))
+                                        .h(px(20.))
+                                        .rounded_full()
+                                        .bg(if tls12 { rgba(0x2dd4bfcc) } else { rgba(0xffffff26) })
+                                        .flex()
+                                        .items_center()
+                                        .px(px(2.))
+                                        .justify_start()
+                                        .when(tls12, |el| el.justify_end())
+                                        .child(div().w(px(16.)).h(px(16.)).rounded_full().bg(rgba(0xffffffff))),
+                                )
+                                .child(div().text_size(px(12.)).text_color(rgba(C_TEXT)).child("TLS 1.2 伪装")),
+                        )
+                    }),
             )
             .child(
                 div()

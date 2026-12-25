@@ -69,6 +69,9 @@ struct ConnArgs {
     /// Legacy 请求头 OS 标识（默认 macOS 为 Mac64，也可传 Windows64）
     #[arg(long)]
     client_os: Option<String>,
+    /// 开放 TLS 1.3（默认限制 TLS 1.2 以匹配官方 SecoClient 7.0.2.26 的 OpenSSL 1.1.0d）
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    tls13: bool,
     /// 协议代际模式
     #[arg(long, value_enum, default_value = "auto")]
     protocol: ProtocolArg,
@@ -107,6 +110,7 @@ impl ConnArgs {
             domain: self.domain.clone(),
             mac: self.mac.clone(),
             client_os: self.client_os.clone(),
+            tls1_2_only: !self.tls13,
             protocol_mode: match self.protocol {
                 ProtocolArg::Auto => ProtocolMode::Auto,
                 ProtocolArg::Legacy => ProtocolMode::Legacy,

@@ -22,6 +22,10 @@ pub enum TransportMode {
     Udp,
 }
 
+fn default_tls12_only() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClientConfig {
     /// SSL VPN 协议族（当前已实现 Huawei；OpenConnect/Fortinet 为预留接口）
@@ -57,6 +61,9 @@ pub struct ClientConfig {
     /// 是否启用全隧道模式（覆盖网关默认分流，仍保留网关地址直连防环路）
     #[serde(default)]
     pub full_tunnel: bool,
+    /// 默认限制最高 TLS 1.2（官方 SecoClient 7.0.2.26 内嵌 OpenSSL 1.1.0d 仅支持到 TLS 1.2）；设 false 开放 TLS 1.3
+    #[serde(default = "default_tls12_only")]
+    pub tls1_2_only: bool,
     pub mtu: Option<u16>,
     pub connect_timeout_secs: Option<u64>,
 }
@@ -79,6 +86,7 @@ impl Default for ClientConfig {
             custom_routes: Vec::new(),
             custom_dns: Vec::new(),
             full_tunnel: false,
+            tls1_2_only: true,
             mtu: None,
             connect_timeout_secs: Some(15),
         }
